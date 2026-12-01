@@ -200,4 +200,4 @@ labs:
     software: "AIC(), base R model objects; optional: MuMIn or bbmle package"
     rmd_file: "rmd/lab11-model-selection-aic.Rmd"
     note: "Location: CSF BIOL 2218B Computer Lab · Time: 3:00–6:00 PM"
-    downloadable: false
+    downloadable: true

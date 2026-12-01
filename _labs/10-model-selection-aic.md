@@ -18,6 +18,12 @@ Location: CSF BIOL 2218B Computer Lab · Time: 3:00–6:00 PM
 **Key deliverable:** AIC comparison table across candidate models + written justification of the selected model
 **Software / functions:** `AIC(), base R model objects; optional: MuMIn or bbmle package`
 
+[Open Lab 11 instructions (PDF) ↗]({{ '/assets/pdf/Lab11_Model_Selection_AIC_Instructions.pdf' | relative_url }}){:target="_blank" .btn .btn-outline }
+
+## Lab materials (Data)
+
+[Open Leprosy bacilli data on Dr. Schneider's site ↗](https://github.com/DavidCSchneider/StatisticalScience/blob/main/Data/Labs/LeprosyScores.txt){:target="_blank" .btn .btn-outline }
+
 ## Starter file
 
 {% assign this_lab = site.data.labs.labs | where: "week", 10 | first %}

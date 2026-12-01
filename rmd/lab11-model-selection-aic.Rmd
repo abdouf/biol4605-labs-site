@@ -1,150 +1,428 @@
 ---
-title: "Lab 11 (new): Model Selection with AIC"
-subtitle: "BIOL/OCSC 4605 · 7220 --- Statistical Analysis in Biology and Environmental Science"
-author: "Student Name (replace)"
-date: "`r format(Sys.Date(), '%d %B %Y')`"
+title: "Lab 11. Model Selection with AIC"
+subtitle: "BIOL/OCSC 4605 / 7220 - base R"
+author: "Your name here"
+date: "`r format(Sys.Date(), '%Y-%m-%d')`"
 output:
   html_document:
     toc: true
     toc_float: true
-    number_sections: false
-    code_folding: show
-    theme: flatly
-    css: ../assets/css/course.css
-    self_contained: true
-params:
-  week: 10
-  module: "Part 6: Extensions of the General Linear Model"
-  due_date: "YYYY-MM-DD"
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    extra_dependencies: ["fvextra"]
+fontsize: 11pt
+geometry: margin=1in
 ---
-
-<!--
-  ============================================================================
-  STANDARD LAB TEMPLATE — BIOL/OCSC 4605 · 7220
-  ============================================================================
-  This file was generated from templates/lab_template.Rmd. Keep the section
-  structure and YAML options consistent across labs so students always know
-  where to look. Replace every "(edit me)" / placeholder comment before
-  distributing this lab.
-
-  To regenerate ALL 13 labs from an updated version of this template, edit
-  templates/lab_template.Rmd and re-run the generator script described in the
-  repo README, then re-apply any lab-specific edits you had made.
-  ============================================================================
--->
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(
-  echo = TRUE, message = FALSE, warning = FALSE,
-  fig.width = 6, fig.height = 4
-)
-
-# Packages used in this lab -- uncomment / extend as needed.
-# library(tidyverse)
-# library(emmeans)
-# library(car)
-# library(boot)
-
-set.seed(4605) # reproducible randomization / bootstrap results across labs
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 6, fig.height = 4)
 ```
 
-## Learning objectives
-
-> Comparing candidate models rather than testing one at a time. AIC and delta-AIC as a likelihood-based alternative to significance testing for choosing among several plausible models fit to the same data.
-
-By the end of this lab, you should be able to:
-
-1. *(objective 1 --- edit me)*
-2. *(objective 2 --- edit me)*
-3. *(objective 3 --- edit me)*
-
-**Module:** Part 6: Extensions of the General Linear Model &nbsp;|&nbsp; **Week:** 10 &nbsp;|&nbsp; **Key deliverable:** AIC comparison table across candidate models + written justification of the selected model
-
-> Location: CSF BIOL 2218B Computer Lab · Time: 3:00–6:00 PM
-
-
-## Background
-
-*(One to two paragraphs of conceptual background specific to this lab. Link
-back to the relevant section of Schneider's*
-[*Statistical Science*](https://davidcschneider.github.io/StatisticalScience/)*.)*
-
-## Data
-
-*(Describe or load the dataset used this week. Replace the placeholder code
-below with the actual read-in step, or remove it if this lab has no dataset,
-e.g. Lab 1's physical-cards exercise.)*
-
-```{r load-data}
-# df <- read.csv(here::here("data", "FILENAME.csv"))
-# str(df)
+```{r wrap, echo=FALSE, results='asis'}
+# PDF only: wrap long code lines instead of letting them run off the page
+if (knitr::is_latex_output())
+  cat("\\DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\\\\{\\}}")
+options(digits = 5)
+set.seed(4605)
 ```
 
-## Guided walkthrough
+# How to use this file
 
-### Step 1 --- *(edit me)*
+**Lab 11 starter.** Follow the Lab 11 instructions (Word handout) step by step in this file. Each step has a code chunk with hints and `Your answer` lines to complete. Where code is already written, read it and run it before you move on.
 
-```{r step-1}
+* **Purpose.** In earlier labs you tested one model at a time. Here you **compare several candidate models** fitted to the **same data** and choose among them with **AIC** and **$\Delta$AIC**,
+  a likelihood-based alternative to significance testing. No new data: the main data set is the **leprosy** experiment of Labs 9a/9b.
+* Base R only. Run chunk by chunk or **Knit**.
 
+## Reading the raw data
+
+```{r data-helpers}
+# Where the raw data files live on the course website
+data_url <- "https://raw.githubusercontent.com/DavidCSchneider/StatisticalScience/refs/heads/main/Data/Labs/"
+
+# Read the first `nrows` lines of a raw text file (the files end with free-text notes that we skip).
+# If the file is in your working folder it is used; otherwise it is downloaded from the website.
+read_raw <- function(file, nrows) {
+  src <- if (file.exists(file)) file else paste0(data_url, file)
+  read.table(src, nrows = nrows)
+}
+
+# Leprosy file: 10 patients (lines) x 6 numbers = (before, after) for TRI, TRII and Control side by side.
+leprosy_long <- function(raw) {
+  m <- as.matrix(raw)
+  data.frame(patient   = 1:30,                    # 30 different patients
+             treatment = rep(c("TRI", "TRII", "Control"), each = 10),
+             before    = c(m[, 1], m[, 3], m[, 5]),
+             after     = c(m[, 2], m[, 4], m[, 6]))
+}
 ```
 
-### Step 2 --- *(edit me)*
+## AIC in plain language (read before starting)
 
-```{r step-2}
+* The **likelihood** of a model is how probable the observed data are if that model were true. The **log-likelihood** ($\log L$) is larger (less negative) for models that fit better.
+* A model with more parameters always fits at least as well, so fit alone cannot choose a model. **AIC** (Akaike's Information Criterion) balances fit against complexity:
 
+$$AIC = -2\log L + 2k$$
+
+  where $k$ is the number of estimated parameters (for a linear model: the coefficients **plus the residual variance**). **Smaller AIC is better.**
+* Only **differences** matter: $\Delta AIC = AIC - AIC_{min}$, computed over the candidate set. The best model has $\Delta AIC = 0$.
+
+| $\Delta AIC$ | Reading (rule of thumb) |
+|:--|:--|
+| 0 to 2 | substantial support: these models are about equally good |
+| 4 to 7 | considerably less support |
+| > 10 | essentially no support |
+
+* AIC is **not a test**: there is no "significant" cutoff. It ranks models. It is valid only when all models are fitted to **the same response, on the same scale, using the same observations**, and when the model assumptions (diagnostics) are reasonable.
+* The candidate models must come from the science **before** looking at the AIC values. Do not try every possible model.
+
+## The recipe, with model selection added
+
+| Step | What to do |
+|:--|:--|
+| 1 | **Construct the candidate models**: response, explanatory variables, symbols, units, scale types; write each model in **plain language and as an equation**. |
+| 2 | **Execute** the models. |
+| 3 | **Evaluate assumptions** on the most complex (global) model: residuals homogeneous? normal? |
+| 4 | **AIC**: compute $k$, $\log L$, AIC and $\Delta AIC$ for every candidate; rank them. |
+| 5 | **Interpret**: which models are supported? What do they say about each explanatory variable? Report estimates with uncertainty. |
+
+\newpage
+
+# Part 1. Formulating the candidate models
+
+## 1.1 The data and the scientific question
+
+Data (Snedecor and Cochran 1980, p. 368; Labs 9a and 9b): scores of leprosy bacilli **before (B)** and **after (A)** treatment with two antibiotics (TRI, TRII) and a control, 10 patients per group (30 patients).
+
+The question: **do the antibiotics lower the bacilli score compared with the control, once the starting score is taken into account?**
+
+```{r data}
+lp <- leprosy_long(read_raw("LeprosyScores.txt", nrows = 10))      # one row per patient
+lp$treatment <- factor(lp$treatment, levels = c("Control", "TRI", "TRII"))   # control first = reference level
+str(lp)
+head(lp, 10)
 ```
 
-### Step 3 --- *(edit me)*
-
-```{r step-3}
-
+```{r explore, fig.cap="Leprosy: score after against score before, by treatment. Dashed line: no change."}
+cols <- c(Control = "black", TRI = "red", TRII = "blue")
+plot(lp$before, lp$after, pch = 16, col = cols[as.character(lp$treatment)],
+     xlab = "Score before treatment", ylab = "Score after treatment")
+abline(0, 1, lty = 2)                                  # line of no change (after = before)
+legend("topleft", legend = names(cols), pch = 16, col = cols, bty = "n")
+round(rbind(mean_before = tapply(lp$before, lp$treatment, mean),
+            mean_after  = tapply(lp$after,  lp$treatment, mean)), 2)
 ```
 
-## Diagnostics / verification
+**Q1.1** What is the response variable, and why is the score before treatment an important variable in the analysis?
 
-*(Residual plots, randomization overlays, homogeneity checks, or other
-verification appropriate to this lab's method. Primary tools this week:*
-`AIC(), base R model objects; optional: MuMIn or bbmle package`*.)*
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
 
-```{r diagnostics}
+## 1.2 Five candidate models in plain language
 
+The same response (the after score, 30 patients) is modelled in five plausible ways. For each model write (i) a **plain-language description** (what does the model say about the after score?), (ii) the **equation**, and (iii) the number of estimated parameters **k** (coefficients plus the residual variance). $A$ = after score, $B$ = before score, $Trt$ = treatment (3 groups).
+
+
+| Model | R formula | Plain language | Equation | k |
+|:--|:----|:---------------------|:-------|:-|
+| M0 | `after ~ 1` | One average after score for everybody: the baseline and the treatment do not matter; the rest is random variation. | $A_i = \beta_0 + \epsilon_i$ | 2 |
+| M1 | `after ~ treatment` | Each treatment group has its own average after score (one-way ANOVA). | $A_i = \beta_0 + Trt_i + \epsilon_i$ | 4 |
+| M2 | `after ~ before` | The after score changes linearly with the before score, the same for every patient (simple regression). | $A_i = \beta_0 + \beta B_i + \epsilon_i$ | 3 |
+| M3 | `after ~ before + treatment` | Linear in the before score with the **same slope** in all groups, and each treatment shifts the line up or down by a constant amount (ANCOVA, parallel lines). | $A_i = \beta_0 + \beta B_i + Trt_i + \epsilon_i$ | 5 |
+| M4 | `after ~ before * treatment` | As M3, but the **slope may differ** among treatments | $A_i = \beta_0 + \beta B_i + Trt_i + (\beta \times Trt)_i + \epsilon_i$ | 7 |
+
+Parameter Counting Rule
+
+* **Intercept ($\beta_0$):** $1$
+* **Each continuous slope:** $+1$
+* **Categorical factor with $g$ levels:** $+(g - 1)$
+* **Residual variance ($\sigma^2$):** $+1$
+
+* **M0 ($k = 2$):** $1$ intercept ($\beta_0$) + $1$ residual variance = **$2$**.
+* **M1 ($k = 4$):** $1$ intercept ($\beta_0$) + $2$ treatment group contrasts ($Trt_i$) + $1$ residual variance = **$4$**.
+* **M2 ($k = 3$):** $1$ intercept ($\beta_0$) + $1$ slope on $B_i$ + $1$ residual variance = **$3$**.
+* **M3 ($k = 5$):** $1$ intercept ($\beta_0$) + $1$ common slope on $B_i$ + $2$ treatment shifts ($Trt_i$) + $1$ residual variance = **$5$**.
+* **M4 ($k = 7$):** $1$ intercept ($\beta_0$) + $1$ baseline slope on $B_i$ + $2$ treatment shifts ($Trt_i$) + $2$ interaction slope adjustments ($(\beta \times Trt)_i$) + $1$ residual variance = **$7$**.
+
+**Q1.2** Which model contains all the others as special cases (is the **global model**)? How do we turn the global model into M3, and M3 into M2?
+
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
+## 1.3 Fit the models and check the assumptions on the global model
+
+AIC is calculated from the likelihood, which assumes **normal, homogeneous errors**. Check this on the **global model (M4)**: if the most complex model is acceptable, the simpler ones nested in it are too.
+First fit all five models and keep them in one list.
+
+```{r fit-models}
+# Fit the five candidate models and keep them in one list
+Mods <- list(
+  M0 = lm(after ~ 1, data = lp),
+  M1 = lm(after ~ treatment, data = lp),
+  M2 = lm(after ~ before, data = lp),
+  M3 = lm(after ~ before + treatment, data = lp),
+  M4 = lm(after ~ before * treatment, data = lp))
+sapply(Mods, function(m) length(coef(m)))        # number of coefficients (k = this + 1 for sigma^2)
 ```
 
-## Exercises
+**Q1.3** Print each model summary in the console and copy and paste below. Hint: `summary(Mods$M0)`.
 
-Work through the following and show your code and output for each.
+M0
 
-1. *(exercise 1 --- edit me)*
-2. *(exercise 2 --- edit me)*
-3. *(exercise 3 --- edit me)*
+M1
 
-## Submission questions
+M2
 
-Answer in complete sentences below each question. These responses, together
-with your code above, are graded against this lab's key deliverable:
-**AIC comparison table across candidate models + written justification of the selected model**.
+M3
 
-**Q1.** *(question --- edit me)*
+M4
 
-> *(your answer here)*
+```{r diag, fig.width=7, fig.height=3.8, fig.cap="Global model M4: residuals vs fitted (left) and normal scores (right)."}
+M4fit <- fitted(Mods$M4)
+M4res <- resid(Mods$M4)
 
-**Q2.** *(question --- edit me)*
-
-> *(your answer here)*
-
-**Q3.** *(question --- edit me)*
-
-> *(your answer here)*
-
-## Submission checklist
-
-- [ ] Code chunks all run top-to-bottom without error (Knit ▸ Knit to HTML)
-- [ ] All placeholder text above has been replaced
-- [ ] Submission questions answered in full sentences
-- [ ] File renamed / submitted per course LMS instructions
-
----
-
-```{r session-info}
-sessionInfo()
+par(mfrow = c(1, 2))
+# Left: residuals against fitted values (homogeneity)
+plot(M4fit, M4res, xlab = "fitted values", ylab = "residuals", main = "Residuals vs fits"); abline(h = 0, lty = 2)
+# Right: normal scores plot (normality)
+qqnorm(M4res, main = "Normal scores"); qqline(M4res)
+par(mfrow = c(1, 1))
 ```
+
+**Q1.4** Are the residuals of the global model homogeneous? Normal? Is it reasonable to go on and compare the models with AIC?
+
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
+\newpage
+
+# Part 2. Choosing among the models with AIC
+
+## 2.1 Fit alone cannot choose: $R^2$ and the residual sum of squares
+
+Adding terms can only reduce the residual sum of squares (RSS) and raise $R^2$. Compute k, RSS and $R^2$ for M0 to M4.
+
+$\text{RSS}$ measures total leftover error: the smaller the $\text{RSS}$, the closer the model's predictions are to the observed data.
+$R^2$ (Coefficient of Determination): The percentage of total variation in the outcome that the model explains. An $R^2$ of $0.70$ means the model accounts for $70\%$ of the variation in the outcome, leaving $30\%$ unexplained.
+
+```{r r2}
+# For each of M0 ... M4: k, residual sum of squares and R-squared
+fit_tab <- data.frame(
+  k   = sapply(Mods, function(m) length(coef(m)) + 1),                 # coefficients + sigma^2
+  RSS = sapply(Mods, function(m) sum(resid(m)^2)),                     # residual sum of squares
+  R2  = sapply(Mods, function(m) summary(m)$r.squared))                # proportion of variation explained
+round(fit_tab, 3)
+```
+
+**Q2.1** What happens to RSS and $R^2$ as terms are added to the model? If $R^2$ were the criterion, which model would you pick, and why is that not a good rule?
+
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
+## 2.2 AIC for each model
+
+AIC = $-2\log L + 2k$. Report the log-likelihood and the AIC that R gives for each model (`logLik()` and `AIC()`), together with $k$.
+
+```{r aic-list}
+# For each model: k = attr(logLik(m), "df") ; log L = as.numeric(logLik(m)) ; AIC = AIC(m)
+aic_list <- data.frame(
+  k      = sapply(Mods, function(m) attr(logLik(m), "df")),     # parameters incl. sigma^2 (the k that R uses)
+  logLik = sapply(Mods, function(m) as.numeric(logLik(m))),     # maximized log-likelihood
+  AIC    = sapply(Mods, AIC))                                   # -2 logLik + 2k
+round(aic_list, 2)
+
+# Check by hand for M0 ... M4: -2 * logLik + 2 * k should be the same as AIC
+data.frame(Model = names(Mods), by_hand = -2 * aic_list$logLik + 2 * aic_list$k, AIC = aic_list$AIC)
+```
+
+**Q2.2** What does $k$ count in the AIC equation?
+
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
+## 2.3 The AIC table
+
+Build one table with a row per model: $k$, $\log L$, AIC and $\Delta AIC = AIC - AIC_{min}$, sorted from the best to the worst model.
+Rule of thumb for $\Delta AIC$: 0 to 2 substantial support (about equally good), 4 to 7 considerably less support, more than 10 essentially no support.
+
+```{r aic-table}
+# Start from the list of Part 2.2, add a column Model, then dAIC = AIC - min(AIC) and sort with order(AIC)
+aic_tab <- data.frame(Model = names(Mods), aic_list)                 # one row per model
+aic_tab$dAIC <- aic_tab$AIC - min(aic_tab$AIC)                       # difference from the best model
+aic_tab <- aic_tab[order(aic_tab$AIC), ]                             # best model first
+rownames(aic_tab) <- NULL
+aic_tab[, c("logLik", "AIC", "dAIC")] <- round(aic_tab[, c("logLik", "AIC", "dAIC")], 2)
+aic_tab
+```
+
+**Q2.3** (a) Which model has the lowest AIC? (b) Which models are within $\Delta AIC \le 2$ of the best? (c) Which models have essentially no support ($\Delta AIC > 10$), and what do they have in common?
+(d) M4 has the best fit of all (lowest RSS). Where does it rank, and why?
+
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
+## 2.4 AIC and the p-values
+
+In Lab 9 you tested terms one at a time. Reproduce those tests for three nested pairs and compare them with the AIC values.
+For each pair, calculate the AIC difference as AIC (smaller model) minus AIC (larger model): a positive value means that the larger model has the lower AIC.
+
+```{r pvalues}
+# anova(smaller model, larger model) tests the extra terms (F and p-value)
+a_base  <- anova(Mods$M1, Mods$M3)   # baseline: does adding `before` to the treatment model help (1 df)?
+a_trt   <- anova(Mods$M2, Mods$M3)   # treatment: does adding treatment to the baseline model help (2 df)?
+a_inter <- anova(Mods$M3, Mods$M4)   # interaction: does the slope differ among treatments (2 df)?
+a_base
+a_trt
+a_inter
+
+# A comparison table, filled from the results above (nothing typed by hand)
+comp_table <- data.frame(
+  comparison = c("baseline", "treatment", "interaction"),
+  models = c("after ~ treatment vs. after ~ before + treatment",
+             "after ~ before vs. after ~ before + treatment",
+             "after ~ before + treatment vs. after ~ before * treatment"),
+  df      = c(a_base$Df[2], a_trt$Df[2], a_inter$Df[2]),
+  F_stat  = c(a_base$F[2], a_trt$F[2], a_inter$F[2]),
+  p_value = c(a_base$"Pr(>F)"[2], a_trt$"Pr(>F)"[2], a_inter$"Pr(>F)"[2]),
+  # AIC (smaller model) - AIC (larger model): positive = the larger model has the lower AIC
+  AIC_diff = c(AIC(Mods$M1) - AIC(Mods$M3),
+               AIC(Mods$M2) - AIC(Mods$M3),
+               AIC(Mods$M3) - AIC(Mods$M4)),
+  stringsAsFactors = FALSE)
+
+# What does each approach say? (p < 0.05 = significant; AIC_diff > 2 = clear gain)
+comp_table$p_value_story <- ifelse(
+  comp_table$p_value < 0.05,
+  "Significant gain: add extra term(s)",
+  "Not significant: keep simpler model")
+
+comp_table$AIC_story <- ifelse(
+  comp_table$AIC_diff > 2,
+  "Strong gain: larger model clearly beats smaller",
+  ifelse(comp_table$AIC_diff > 0,
+         "Slight edge to larger model (weak/ambiguous)",
+         "Smaller model wins: larger model adds penalty"))
+
+# Do the two approaches tell the same story?
+comp_table$combined_story <- ifelse(
+  comp_table$p_value < 0.05 & comp_table$AIC_diff > 2,
+  "Both agree: the extra term(s) are needed",
+  ifelse(comp_table$p_value >= 0.05 & comp_table$AIC_diff < 0,
+         "Both agree: keep the simpler model",
+         "Weak or mixed evidence: neither is decisive"))
+
+comp_table[, c("comparison", "df", "F_stat", "p_value", "AIC_diff")]
+comp_table[, c("comparison", "p_value_story", "AIC_story", "combined_story")]
+```
+
+The `anova()` p-value tests whether adding parameters produces a statistically significant improvement over a simpler nested model under a null hypothesis (yes/no at the 5 % cutoff).
+The AIC difference tests no null hypothesis: it only asks whether the better fit is worth the extra parameters, and it ranks the models.
+
+**Q2.4** For (i) the baseline, (ii) the treatment effect and (iii) the interaction, do the p-values and the AIC values tell the same story?
+
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
+The p-value gives a yes/no answer about one null hypothesis at a cutoff of 5 %, so treatment is simply not significant; AIC ranks all the models and shows that M2 and M3 are practically tied (a $\Delta AIC$ of 0.56) rather than that one is rejected.
+
+## 2.5 Estimates from the supported models
+
+M3 and M2 are within $\Delta AIC \le 2$, so both are supported. Report the coefficients and their 95 % confidence intervals for M3 and for the slope of M2.
+
+```{r estimates}
+# coef(model) gives the estimates, confint(model) the 95 % confidence intervals; cbind() puts them side by side
+# Do it for M3 and for M2, for example: round(cbind(estimate = coef(...), confint(...)), 2)
+```
+
+## 2.6 Two traps: when AIC values cannot be compared
+
+AIC can only be compared among models fitted to **the same response, on the same scale, to the same observations**. Check what happens in these two cases, using M3 as the reference.
+
+```{r traps}
+# Reference: M3 on the original scale, 30 patients
+AIC(Mods$M3)
+
+# Trap A: a different scale for the response (square root of the after score)
+AIC(lm(sqrt(after) ~ before + treatment, data = lp))
+AIC(Mods$M3) - AIC(lm(sqrt(after) ~ before + treatment, data = lp))
+
+# Trap B: different observations (patient 5 left out: 29 patients instead of 30)
+AIC(lm(after ~ before + treatment, data = lp[-5, ]))
+AIC(Mods$M3) - AIC(lm(after ~ before + treatment, data = lp[-5, ]))
+```
+
+**Q2.6** Can these models be compared using AIC? Why or why not?
+
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
+\newpage
+
+# Write-up for this lab
+
+1. **AIC comparison table** for the five leprosy models (k, log-likelihood, AIC, $\Delta AIC$, sorted), copied from your results. Label it and add a sentence of explanation.
+
+2. **Justification.** Which model or models would you use to answer "do the antibiotics lower the bacilli score?" Give the evidence (the $\Delta AIC$ values).
+
+> **Your answer:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+>
+> \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
+## Lab 11 write-up checklist
+
+* The AIC table for the five leprosy models, sorted, with k, log-likelihood, AIC and $\Delta AIC$, labelled.
+* The plain-language descriptions and equations of the candidate models (Part 1.2).
+* The diagnostic plots of the global model, with a verbal statement of what they show.
+* The justification paragraph: the model(s) chosen, the $\Delta AIC$ evidence.
